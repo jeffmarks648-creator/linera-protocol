@@ -39,6 +39,13 @@ use crate::{
     Timestamp, TransactionTracker, FLAG_ZERO_HASH,
 };
 
+// ----------------------------------------------------
+// Nexus: Native Validator
+// ----------------------------------------------------
+#[path = "native_validator.rs"]
+pub mod native_validator;
+// ----------------------------------------------------
+
 /// A view accessing the execution state of a chain.
 #[derive(Debug, ClonableView, HashableView, Allocative)]
 #[allocative(bound = "C")]
@@ -242,6 +249,26 @@ where
                 application_id,
                 bytes,
             } => {
+
+                // ----------------------------------------------------
+                // Nexus: Native Validator
+                // ----------------------------------------------------
+                tracing::info!("🚀 [STEP 1] query_application entered!");
+
+                // 1. Run the validator and catch any systemic errors (like WASM failing to load)
+                let is_valid = native_validator::validate_transaction(&self.system, application_id, &bytes)
+                    .await
+                    .map_err(|e| ExecutionError::UserError(format!("Validation system error: {}", e)))?;
+
+                // 2. ENFORCE THE RESULT: If the rules failed, reject the transaction immediately.
+                if !is_valid {
+                    tracing::error!("❌ TRANSACTION REJECTED: Failed ZK/Merkle stateless validation.");
+                    return Err(ExecutionError::UserError("Transaction failed native validation rules.".to_string()));
+                }
+
+                tracing::info!("✅ TRANSACTION VALIDATED");
+                // ----------------------------------------------------
+
                 let outcome = match endpoint {
                     Some(endpoint) => {
                         self.query_user_application_with_long_lived_service(
